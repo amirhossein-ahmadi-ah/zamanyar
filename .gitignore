@@ -1,4 +1,4 @@
-.env
+﻿.env
 *.db
 *.db-wal
 *.db-shm
@@ -12,7 +12,7 @@ build/
 data/*.db
 
 # runtime / secrets (deploy overwrites tracked files; keep these untracked)
-data/
+/data/
 .env.*
 !.env.example
 *.log
