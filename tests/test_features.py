@@ -44,6 +44,7 @@ async def test_whole_fleet_full_alerts_owner(app, fake):
 
 async def test_ticker_updates_description_once_when_static(app, fake):
     await app.groups.register(-10, 100, "g")
+    await app.groups.set_enabled(-10, True)
     ok, failed = await app.ticker.run_once()
     assert (ok, failed) == (1, 0)
     desc = fake.calls_of("setChatDescription")[0]["description"]
@@ -56,6 +57,7 @@ async def test_ticker_updates_description_once_when_static(app, fake):
 
 async def test_ticker_failures_notice_and_gone(app, fake):
     await app.groups.register(-11, 100, "g")
+    await app.groups.set_enabled(-11, True)
     fake.fail["setChatDescription"] = {"error_code": 400, "description": "not enough rights"}
     for _ in range(3):
         await app.ticker.run_once()
@@ -70,6 +72,7 @@ async def test_ticker_failures_notice_and_gone(app, fake):
 
 async def test_paid_mode_skips_unpaid_groups(app, fake):
     await app.groups.register(-12, 100, "g")
+    await app.groups.set_enabled(-12, True)
     await app.store.set_free_mode(False)
     assert await app.ticker.run_once() == (0, 0)
     await app.groups.set_paid(-12, 5)
@@ -77,7 +80,7 @@ async def test_paid_mode_skips_unpaid_groups(app, fake):
 
 
 async def test_commands_are_admin_only_and_panel_works(app, fake):
-    fake.admins[-20] = [1]
+    fake.admins[-20] = [1, 100]
     join(fake, -20)
     await fake.wait_for("sendMessage", token=MAIN_TOKEN)
     fake.push(MAIN_TOKEN, message=fake.message(-20, 2, "پنل"))          # not admin
@@ -94,35 +97,65 @@ async def test_commands_are_admin_only_and_panel_works(app, fake):
     assert not (await app.groups.get(-20)).clock_enabled
 
 
-async def test_panel_buttons_and_template_input(app, fake):
-    fake.admins[-21] = [1]
+async def test_panel_is_private_to_opener_and_input_edits_the_panel(app, fake):
+    fake.admins[-21] = [1, 2, 100]
     await app.groups.register(-21, 100, "g")
+    assert not (await app.groups.get(-21)).clock_enabled            # a new group starts OFF
+    await app.groups.open_panel(-21, 5, 1)                          # user 1 opened the panel (message 5)
     chat = {"id": -21, "type": "group", "title": "g"}
     msg = {"message_id": 5, "date": 1, "chat": chat, "text": "panel"}
 
     def press(uid, data):
-        fake.push(MAIN_TOKEN, callback_query={"id": f"c{uid}{data}", "from": fake.user(uid), "message": msg, "data": data})
+        fake.push(MAIN_TOKEN, callback_query={"id": f"c{uid}{data}{len(fake.calls)}", "from": fake.user(uid), "message": msg, "data": data})
 
-    press(2, "gp:toggle:")                                   # a non-admin is refused
-    await fake.wait_for("answerCallbackQuery", token=MAIN_TOKEN)
-    assert (await app.groups.get(-21)).clock_enabled
-    press(1, "gp:toggle:")
+    press(2, "gp:toggle:")                                           # another admin: refused
     await settle()
     assert not (await app.groups.get(-21)).clock_enabled
+    press(1, "gp:toggle:")
+    await settle()
+    assert (await app.groups.get(-21)).clock_enabled
     press(1, "gp:setstyle:24")
     press(1, "gp:preset:minimal")
     await settle()
     g = await app.groups.get(-21)
     assert g.time_style == "24" and g.template == "{TIME24} · {DATE}"
+
     press(1, "gp:edit:")
     await settle()
     fake.push(MAIN_TOKEN, message=fake.message(-21, 1, "گروه من 🕒 {TIME24}"))
     await settle(0.4)
     assert (await app.groups.get(-21)).template == "گروه من 🕒 {TIME24}"
+    assert fake.calls_of("deleteMessage")                            # the typed text is removed
+    last_edit = fake.calls_of("editMessageText")[-1]
+    assert last_edit["message_id"] == 5 and "ذخیره" in last_edit["text"]      # …and the panel itself shows the result
+
+    press(2, "gp:close:")                                            # not the opener: still open
+    await settle()
+    assert await app.groups.panel_opener(-21, 5) == 1
+    press(1, "gp:close:")
+    await settle()
+    assert "پنل بسته شد" in fake.calls_of("editMessageText")[-1]["text"]
+    assert await app.groups.panel_opener(-21, 5) is None
+
+
+async def test_new_group_starts_off_and_setbio_command_asks_for_text(app, fake):
+    fake.admins[-45] = [1, 100]
+    join(fake, -45)
+    await fake.wait_for("sendMessage", token=MAIN_TOKEN)
+    assert not (await app.groups.get(-45)).clock_enabled
+    assert not fake.calls_of("setChatDescription")                   # nothing is written until someone enables it
+    fake.push(MAIN_TOKEN, message=fake.message(-45, 1, "تنظیم بیو"))
+    await fake.wait_for("sendMessage", count=2, token=MAIN_TOKEN)
+    fake.push(MAIN_TOKEN, message=fake.message(-45, 1, "ساعت {TIME24}"))
+    await settle(0.4)
+    assert (await app.groups.get(-45)).template == "ساعت {TIME24}"
+    fake.push(MAIN_TOKEN, message=fake.message(-45, 1, "تنظیم بیو یک دو {TIME}"))
+    await settle(0.4)
+    assert (await app.groups.get(-45)).template == "یک دو {TIME}"
 
 
 async def test_payment_flow(app, fake):
-    fake.admins[-30] = [1]
+    fake.admins[-30] = [1, 100]
     await app.store.set_free_mode(False)
     join(fake, -30)
     await fake.wait_for("sendMessage", token=MAIN_TOKEN)
@@ -194,7 +227,7 @@ async def test_pv_start_shows_capacity_note(app, fake):
 
 
 async def test_name_clock_costs_two_units_and_restores_name(app, fake):
-    fake.admins[-40] = [1]
+    fake.admins[-40] = [1, 100]
     fake.titles[-40] = "کلاس ریاضی"
     await app.groups.register(-40, 100, "کلاس ریاضی")
     chat = {"id": -40, "type": "group", "title": "کلاس ریاضی"}
@@ -221,7 +254,7 @@ async def test_name_clock_costs_two_units_and_restores_name(app, fake):
 
 
 async def test_name_clock_refused_when_bot_is_full(app, fake):
-    fake.admins[-42] = [1]
+    fake.admins[-42] = [1, 100]
     for chat in (-42, -43):
         await app.groups.register(chat, 100, "g")
     msg = {"message_id": 5, "date": 1, "chat": {"id": -42, "type": "group", "title": "g"}, "text": "panel"}
@@ -267,3 +300,21 @@ async def test_revenue_and_full_stats(app, fake):
         _, view, _ = await app.owner_panel.render(OWNER, name, "", 0)
         assert "{" not in view.text
         assert ("30,000" in view.text) if name == "revenue" else ("گروه‌ها" in view.text)
+
+
+async def test_nothing_but_help_works_until_the_bot_is_admin(app, fake):
+    fake.admins[-60] = [1]                                   # the bot (id 100) is NOT an admin yet
+    join(fake, -60)
+    await fake.wait_for("sendMessage", token=MAIN_TOKEN)
+    n = len(fake.calls_of("sendMessage"))
+    fake.push(MAIN_TOKEN, message=fake.message(-60, 1, "پنل"))
+    await fake.wait_for("sendMessage", count=n + 1, token=MAIN_TOKEN)
+    last = fake.calls_of("sendMessage")[-1]
+    assert "مدیر" in last["text"] and "reply_markup" not in last
+    fake.push(MAIN_TOKEN, message=fake.message(-60, 1, "راهنما"))
+    await fake.wait_for("sendMessage", count=n + 2, token=MAIN_TOKEN)
+    assert "پنل" in fake.calls_of("sendMessage")[-1]["text"]
+    fake.admins[-60] = [1, 100]                              # promoted → the panel opens
+    fake.push(MAIN_TOKEN, message=fake.message(-60, 1, "پنل"))
+    await fake.wait_for("sendMessage", count=n + 3, token=MAIN_TOKEN)
+    assert "reply_markup" in fake.calls_of("sendMessage")[-1]

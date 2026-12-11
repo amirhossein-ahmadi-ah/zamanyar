@@ -11,13 +11,13 @@ from peyk.filters import StateFilter
 from peyk.fsm import FSMContext, State, StatesGroup
 
 from zamanyar.core import clock
-from zamanyar.core.buttons import InlineButton, InlineKeyboard
-from zamanyar.core.texts import label, t
+from zamanyar.core.buttons import InlineKeyboard
+from zamanyar.core.texts import t
 from zamanyar.features.botpool.pool import BotCtx
 from zamanyar.features.common import is_group
 from zamanyar.features.group_panel import triggers
 from zamanyar.features.group_panel.panel import (
-    INPUT_TIMEOUT, GpCb, pack, preset_template, valid_template)
+    INPUT_TIMEOUT, GpCb, preset_template, valid_template)
 from zamanyar.features.registry.repository import GroupRow
 
 if TYPE_CHECKING:
@@ -45,62 +45,108 @@ def create_group_router(app: "App", ctx: BotCtx) -> Router:
             row = await app.groups.get(chat_id)
         return row if row is not None and not row.left and row.bot_id == ctx.bot_id else None
 
+    async def bot_is_admin(chat_id: int, *, fresh: bool = True) -> bool:
+        """Nothing but «راهنما» works until THIS bot is an admin of the group (it cannot do anything useful before)."""
+        return await guard.is_admin(ctx.bot, chat_id, ctx.bot_id, fresh=fresh)
+
     async def reply(message: Any, key: str, **kw: object) -> None:
         try:
             await message.reply(t(key, **kw))
         except Exception as exc:
             logger.info("reply %s failed: %s", key, exc)
 
-    # -- the template typed after «✏️ متن دلخواه» ------------------------------------------------------------------------
+    async def _show(chat_id: int, data: dict, page: str, group: GroupRow | None, note: str, *, kb_text: tuple | None = None) -> bool:
+        """Edit the panel message that asked for the input (``False`` when this input did not come from a panel)."""
+        mid = data.get("panel_mid")
+        if not mid:
+            return False
+        if kb_text is not None:
+            text, kb = kb_text
+        elif group is not None:
+            text, kb = panel.page(page, group)
+        else:
+            return False
+        try:
+            await ctx.bot.edit_message_text(chat_id, int(mid), panel.with_note(note, text), reply_markup=kb)
+        except Exception as exc:
+            if "not modified" not in str(exc).lower():
+                logger.info("panel edit after input failed: %s", exc)
+        return True
+
+    async def _tidy(message: Any) -> None:
+        """The typed text is removed so the panel stays the only message."""
+        try:
+            await message.delete()
+        except Exception:
+            logger.debug("could not delete the input message", exc_info=True)
+
+    # -- the text typed after «✏️ متن دلخواه» / «قالب نام» / «نام پایه» ----------------------------------------------------
     @router.message(StateFilter(BioInput.waiting), F.text)
     async def on_template_input(message: Any, state: FSMContext) -> None:
         if not is_group(message):
             raise SkipHandler
         data = await state.get_data()
+        chat_id = int(message.chat_id)
         text = (message.text or "").strip()
+        kind = str(data.get("kind") or "bio")
+        back = "main" if kind == "bio" else "name"
+
+        async def done(note_key: str, page: str, **kw: object) -> None:
+            """Back to a page of the panel with a one-line result (or a plain reply when there is no panel)."""
+            group = await app.groups.get(chat_id)
+            if not await _show(chat_id, data, page, group, t(note_key, **kw)):
+                await reply(message, note_key, **kw)
+
+        async def again(error_key: str, **kw: object) -> None:
+            """Stay in the question, with the problem shown inside the panel message."""
+            if not await _show(chat_id, data, back, None, t(error_key, **kw), kb_text=panel.prompt(kind)):
+                await reply(message, error_key, **kw)
+
         if time.monotonic() - float(data.get("started") or 0) > INPUT_TIMEOUT:
             await state.clear()
-            await reply(message, "gp_input_timeout")
+            await _tidy(message)
+            await done("gp_input_timeout", back)
             return
         if triggers.normalize(text.lstrip("/")) in triggers.CANCEL:
             await state.clear()
-            await reply(message, "gp_input_cancelled")
+            await _tidy(message)
+            await done("gp_input_cancelled", back)
             return
         if text.startswith("/"):                       # some other command: drop the pending input, let it run
             await state.clear()
             raise SkipHandler
-        if not await guard.is_admin(ctx.bot, int(message.chat_id), message.sender_id, fresh=True):
+        if not await guard.is_admin(ctx.bot, chat_id, message.sender_id, fresh=True):
             await state.clear()
             return
-        kind = str(data.get("kind") or "bio")
+        await _tidy(message)
         if kind == "title" and not clock.title_template_ok(text):
-            await reply(message, "gp_err_title_tpl")
+            await again("gp_err_title_tpl")
             return
         if kind == "base" and not 0 < len(text) <= 60:
-            await reply(message, "gp_err_too_long", limit=60)
+            await again("gp_err_too_long", limit=60)
             return
         if kind == "bio":
             problem = valid_template(text)
             if problem:
-                await reply(message, problem, limit=clock.MAX_TEMPLATE_LEN)      # keep waiting: they can retry
+                await again(problem, limit=clock.MAX_TEMPLATE_LEN)      # keep waiting: they can retry
                 return
         await state.clear()
-        group = await group_of(int(message.chat_id))
+        group = await group_of(chat_id)
         if group is None:
             return
         if kind == "title":
-            await panel.apply_title_template(ctx, group.chat_id, text)
-            await reply(message, "gp_saved_title", preview=clock.render_title(text, group.base_title or group.title or "", group.time_style))
+            await panel.apply_title_template(ctx, chat_id, text)
+            await done("gp_saved_title", "name", preview=clock.render_title(text, group.base_title or group.title or "", group.time_style))
         elif kind == "base":
-            await panel.apply_base_title(ctx, group.chat_id, text)
-            await reply(message, "gp_saved_base")
+            await panel.apply_base_title(ctx, chat_id, text)
+            await done("gp_saved_base", "name")
         else:
-            await panel.apply_template(ctx, group.chat_id, text)
-            await reply(message, "gp_saved", preview=clock.render(text, group.time_style))
+            await panel.apply_template(ctx, chat_id, text)
+            await done("gp_saved", "main", preview=clock.render(text, group.time_style))
 
     # -- command words ------------------------------------------------------------------------------------------------
     @router.message(F.text)
-    async def on_text(message: Any) -> None:
+    async def on_text(message: Any, state: FSMContext | None = None) -> None:
         if not is_group(message):
             raise SkipHandler
         parsed = triggers.parse(message.text, ctx.username)
@@ -124,9 +170,15 @@ def create_group_router(app: "App", ctx: BotCtx) -> Router:
         group = await group_of(chat_id, getattr(message.chat, "title", "") or "")
         if group is None:
             return
+        if not await bot_is_admin(chat_id):
+            await reply(message, "gp_bot_not_admin")
+            return
 
         if word in triggers.PANEL:
-            await message.answer(panel.main_text(group), reply_markup=panel.main_keyboard(group))
+            sent = await message.answer(panel.main_text(group), reply_markup=panel.main_keyboard(group))
+            mid = getattr(sent, "message_id", None)
+            if mid and message.sender_id:
+                await app.groups.open_panel(chat_id, int(mid), int(message.sender_id))     # only they may press its buttons
         elif word in triggers.STATUS:
             await message.answer(panel.stats_text(group))
         elif word in triggers.ENABLE:
@@ -148,8 +200,13 @@ def create_group_router(app: "App", ctx: BotCtx) -> Router:
             await panel.apply_template(ctx, chat_id, None)
             await reply(message, "gp_reset_done")
         elif word in triggers.SETBIO:
-            if not rest:
-                await reply(message, "gp_setbio_usage")
+            if not rest:                                   # «تنظیم بیو» alone: ask for the text
+                if state is None:
+                    await reply(message, "gp_setbio_usage")
+                    return
+                await state.set_state(BioInput.waiting)
+                await state.update_data(started=time.monotonic(), kind="bio", panel_mid=None)
+                await reply(message, "gp_setbio_ask", limit=clock.MAX_TEMPLATE_LEN, vars=t("gp_vars_short"))
                 return
             problem = valid_template(rest)
             if problem:
@@ -173,11 +230,21 @@ def create_group_router(app: "App", ctx: BotCtx) -> Router:
         if not await guard.is_admin(ctx.bot, chat_id, cb.from_user_id, fresh=page in _WRITES):
             await _answer(cb, t("gp_not_admin"), alert=True)
             return
+        if not await bot_is_admin(chat_id, fresh=page in _WRITES):
+            await _answer(cb, t("gp_bot_not_admin_toast"), alert=True)
+            return
+        opener = await app.groups.panel_opener(chat_id, int(msg.message_id))
+        if opener is not None and opener != cb.from_user_id and cb.from_user_id not in app.settings.owner_ids:
+            await _answer(cb, t("gp_not_opener"), alert=True)
+            return
         if page == "close":
+            if state is not None:
+                await state.clear()
+            await app.groups.close_panel(chat_id, int(msg.message_id))
             try:
-                await msg.delete()
-            except Exception:
-                logger.debug("panel close: delete failed", exc_info=True)
+                await msg.edit_text(panel.closed(), reply_markup=None)
+            except Exception as exc:
+                logger.info("panel close: edit failed (%s)", exc)
             await _answer(cb)
             return
 
@@ -210,11 +277,8 @@ def create_group_router(app: "App", ctx: BotCtx) -> Router:
             kind = {"edit": "bio", "edit_title": "title", "edit_base": "base"}[page]
             if state is not None:
                 await state.set_state(BioInput.waiting)
-                await state.update_data(started=time.monotonic(), kind=kind)
-            prompt = {"bio": t("gp_edit_prompt", limit=clock.MAX_TEMPLATE_LEN, vars=t("gp_vars_short")),
-                      "title": t("gp_edit_title_prompt", vars=t("gp_vars_short")),
-                      "base": t("gp_edit_base_prompt")}[kind]
-            kb = InlineKeyboard(((InlineButton(text=label("btn_cancel"), callback_data=pack("name" if kind != "bio" else "main")),),))
+                await state.update_data(started=time.monotonic(), kind=kind, panel_mid=int(msg.message_id))
+            prompt, kb = panel.prompt(kind)
             await _edit(msg, prompt, kb)
             await _answer(cb)
             return
