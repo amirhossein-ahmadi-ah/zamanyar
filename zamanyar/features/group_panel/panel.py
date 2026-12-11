@@ -9,7 +9,7 @@ from peyk import CallbackData
 
 from zamanyar.core import clock
 from zamanyar.core.buttons import InlineButton, InlineKeyboard, rows
-from zamanyar.core.style import page_link
+from zamanyar.core.style import finalize, page_link
 from zamanyar.core.texts import label, raw, t
 from zamanyar.features.botpool.pool import BotCtx
 from zamanyar.features.registry.repository import GroupRow
@@ -84,14 +84,13 @@ class GroupPanel:
             out.append((_btn(label("gp_btn_pay", price=f"{app.store.price_toman:,}"), "pay"),))
         toggle = _btn(label("gp_btn_disable"), "toggle") if g.clock_enabled else _btn(label("gp_btn_enable"), "toggle")
         grid = [
-            toggle, _btn(label("gp_btn_edit"), "edit"),
-            _btn(label("gp_btn_presets"), "presets"), _btn(label("gp_btn_style"), "style"),
-            _btn(label("gp_btn_preview"), "preview"), _btn(label("gp_btn_now"), "now"),
-            _btn(label("gp_btn_name"), "name"), _btn(label("gp_btn_stats"), "stats"),
-            _btn(label("gp_btn_help"), "help"),
+            toggle, _btn(label("gp_btn_name"), "name"),
+            _btn(label("gp_btn_edit"), "edit"), _btn(label("gp_btn_presets"), "presets"),
+            _btn(label("gp_btn_style"), "style"), _btn(label("gp_btn_preview"), "preview"),
+            _btn(label("gp_btn_now"), "now"), _btn(label("gp_btn_stats"), "stats"),
         ]
         out.extend(rows(grid))
-        out.append((_btn(label("gp_btn_close"), "close"),))
+        out.append((_btn(label("gp_btn_help"), "help"), _btn(label("gp_btn_close"), "close")))
         return InlineKeyboard(tuple(out))
 
     @staticmethod
@@ -108,6 +107,24 @@ class GroupPanel:
         return InlineKeyboard((*rows(buttons, 2), (_btn(label("gp_btn_reset"), "reset"), _btn(label("btn_back"), "main"))))
 
     # -- pages (text, keyboard) ----------------------------------------------------------------------------------------
+    @staticmethod
+    def with_note(note: str | None, text: str) -> str:
+        """A one-line result («✅ ذخیره شد») above a page, for edits that follow typed input."""
+        return finalize(f"{note}\n\n{text}") if note else text
+
+    @staticmethod
+    def prompt(kind: str) -> tuple[str, InlineKeyboard]:
+        """The question shown while the panel waits for typed input, with a cancel button back to the right page."""
+        text = {"bio": t("gp_edit_prompt", limit=clock.MAX_TEMPLATE_LEN, vars=t("gp_vars_short")),
+                "title": t("gp_edit_title_prompt", vars=t("gp_vars_short")),
+                "base": t("gp_edit_base_prompt")}[kind]
+        back = "main" if kind == "bio" else "name"
+        return text, InlineKeyboard(((_btn(label("btn_cancel"), back),),))
+
+    @staticmethod
+    def closed() -> str:
+        return t("gp_closed")
+
     def page(self, name: str, g: GroupRow, arg: str = "") -> tuple[str, InlineKeyboard]:
         if name == "stats":
             return self.stats_text(g), self.back_keyboard()

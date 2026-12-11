@@ -34,3 +34,9 @@ def test_helpers():
     assert is_gone(Exception("Forbidden: bot was kicked from the group chat"))
     assert not is_gone(Exception("not enough rights"))
     assert t("missing_key") == "missing_key"
+
+
+def test_more_buttons_are_coloured():
+    assert style_for("✏️ متن دلخواه") == "primary" and style_for("🎨 قالب‌ها") == "primary"
+    assert style_for("🔄 بروزرسانی") == "success" and style_for("✖️ بستن") == "danger"
+    assert style_for("♻️ پیش‌فرض") == "danger" and style_for("✅ 🕘 فقط ۲۴ ساعته") is None

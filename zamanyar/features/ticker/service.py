@@ -122,7 +122,9 @@ class Ticker:
 
     async def _update(self, ctx: BotCtx, g: GroupRow, pacer: _Pacer, *, force: bool = False, minute: int | None = None) -> bool | None:
         """Description (+ title when the name clock is on). ``True`` updated, ``False`` failed, ``None`` nothing to do."""
-        results = [await self._update_description(ctx, g, pacer, force)]
+        results = []
+        if g.clock_enabled:
+            results.append(await self._update_description(ctx, g, pacer, force))
         if g.name_clock:
             results.append(await self._update_title(ctx, g, pacer, force, minute))
         if False in results:
@@ -200,6 +202,6 @@ class Ticker:
     async def refresh_group(self, ctx: BotCtx, chat_id: int) -> bool:
         """Update one group right now (ignores the unchanged-text shortcut)."""
         g = await self._app.groups.get(chat_id)
-        if g is None or g.left or not g.clock_enabled or not (self._app.store.free_mode or g.paid):
+        if g is None or g.left or not (g.clock_enabled or g.name_clock) or not (self._app.store.free_mode or g.paid):
             return False
         return bool(await self._update(ctx, g, _Pacer(self._app.settings.updates_per_second), force=True))

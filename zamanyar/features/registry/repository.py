@@ -106,7 +106,8 @@ class GroupRepository:
         existing = await self.get(chat_id)
         if existing is None:
             await self._db.execute(
-                "INSERT INTO groups(chat_id, bot_id, title, registered_at) VALUES(?,?,?,?)", (chat_id, bot_id, title, utc_iso()))
+                "INSERT INTO groups(chat_id, bot_id, title, clock_enabled, registered_at) VALUES(?,?,?,0,?)",   # a new group starts OFF
+                (chat_id, bot_id, title, utc_iso()))
             await self._bump_daily("new_groups", 1)
         else:
             await self._db.execute(
@@ -148,12 +149,26 @@ class GroupRepository:
     async def set_paid(self, chat_id: int, payer_id: int | None) -> None:
         await self._db.execute("UPDATE groups SET paid=1, paid_at=?, payer_id=? WHERE chat_id=?", (utc_iso(), payer_id, chat_id))
 
+    # -- who opened which panel -------------------------------------------------------------------------------------
+    async def open_panel(self, chat_id: int, message_id: int, opener_id: int) -> None:
+        await self._db.execute("DELETE FROM panels WHERE created_at < datetime('now', '-30 days')")
+        await self._db.execute("INSERT OR REPLACE INTO panels(chat_id, message_id, opener_id, created_at) VALUES(?,?,?,datetime('now'))",
+                               (chat_id, message_id, opener_id))
+
+    async def panel_opener(self, chat_id: int, message_id: int) -> int | None:
+        """The user who opened that panel message (``None`` for panels from before this was recorded)."""
+        value = await self._db.scalar("SELECT opener_id FROM panels WHERE chat_id=? AND message_id=?", (chat_id, message_id), None)
+        return int(value) if value is not None else None
+
+    async def close_panel(self, chat_id: int, message_id: int) -> None:
+        await self._db.execute("DELETE FROM panels WHERE chat_id=? AND message_id=?", (chat_id, message_id))
+
     async def clear_paid(self, chat_id: int) -> None:
         await self._db.execute("UPDATE groups SET paid=0, paid_at=NULL, payer_id=NULL WHERE chat_id=?", (chat_id,))
 
     # -- the ticker --------------------------------------------------------------------------------------------------
     async def due(self, bot_id: int, *, free_mode: bool) -> list[GroupRow]:
-        sql = "SELECT * FROM groups WHERE bot_id=? AND left_at IS NULL AND clock_enabled=1"
+        sql = "SELECT * FROM groups WHERE bot_id=? AND left_at IS NULL AND (clock_enabled=1 OR name_clock=1)"
         if not free_mode:
             sql += " AND paid=1"
         return [GroupRow.of(r) for r in await self._db.fetchall(sql + " ORDER BY last_update_at", (bot_id,))]

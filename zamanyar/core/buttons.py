@@ -1,6 +1,6 @@
 """Inline buttons whose colour is decided ONLY by their label (one file controls the whole look).
 
-* primary (light green) — small navigation:        «بازگشت» «خانه»
+* primary (light green) — navigation and pages:    «بازگشت» «خانه» «قالب‌ها» «راهنما» «آمار» …
 * danger  (red)         — stop actions:             «بستن» «لغو» «حذف …» «غیرفعال کردن …»
 * success (green)       — confirm actions:          «تایید» «ذخیره» «فعال کردن …» «بله»
 * no colour             — everything else.
@@ -22,8 +22,13 @@ _STATE_START = ("✅", "❌", "⛔", "🚫", "▫️", "⬜", "☑️", "🟢", 
 _NEUTRAL_START = ("⬅️", "◀️", "▶️", "🔙", "🏠", "⏮", "⏭")
 _NAV = re.compile(r"^(?:بازگشت|برگشت|خانه|منوی اصلی|پنل اصلی)" + _END)
 _DANGER = re.compile(
-    r"^(?:غیرفعال کردن|غیر‌فعال کردن|خاموش کردن|لغو|انصراف|خیر|حذف|بستن|بازنشانی|توقف|خروج)" + _END)
-_SUCCESS = re.compile(r"^(?:فعال کردن|روشن کردن|تایید|تأیید|ذخیره|بله|شروع ارسال|پرداخت)" + _END)
+    r"^(?:غیرفعال کردن|غیر‌فعال کردن|خاموش کردن|لغو|انصراف|خیر|حذف|بستن|بازنشانی|پیش‌فرض|توقف|خروج)" + _END)
+_SUCCESS = re.compile(
+    r"^(?:فعال کردن|روشن کردن|تایید|تأیید|ذخیره|بله|شروع ارسال|پرداخت|بروزرسانی|حمایت مالی|افزودن|فعال‌سازی دستی|رایگان کردن|پولی کردن)"
+    + _END)
+_PAGE = re.compile(
+    r"^(?:پرداخت و قیمت|متن دلخواه|قالب‌ها|قالب نام|نام گروه|نام پایه|فرمت ساعت|پیش‌نمایش|راهنما|وضعیت|آمار|درآمد|"
+    r"بات‌ها|گروه‌ها|همگانی|سازندگان|کد منبع|تغییر|ظرفیت|توکن|عکس|دکمهٔ لینک|هر دو|فقط|ساده|کامل|مینیمال|رسمی)" + _END)
 
 __all__ = ["InlineButton", "InlineKeyboard", "style_for", "rows"]
 
@@ -43,6 +48,8 @@ def style_for(label: str | None) -> str | None:
         return "primary"
     if text.startswith(_NEUTRAL_START):
         return None
+    if _PAGE.match(core):
+        return "primary"
     if _DANGER.match(core):
         return "danger"
     if _SUCCESS.match(core):

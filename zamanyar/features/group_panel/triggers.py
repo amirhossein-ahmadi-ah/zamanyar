@@ -19,7 +19,7 @@ DISABLE = _words("disable", "غیرفعال", "غیرفعال‌سازی")
 STATUS = _words("status", "وضعیت")
 HELP = _words("help", "start", "راهنما")
 ABOUT = _words("about", "source", "درباره", "سورس")
-SETBIO = _words("setbio", "بیو")
+SETBIO = _words("setbio", "تنظیم بیو")
 REMOVEBIO = _words("removebio", "حذف بیو", "بیو پیش‌فرض")
 CANCEL = _words("cancel", "لغو", "انصراف")
 
@@ -45,7 +45,11 @@ def parse(text: str | None, bot_username: str) -> tuple[str, str] | None:
     if not word:
         return None
     # two-word commands ("حذف بیو")
-    two = normalize(f"{head} {rest.split(' ')[0]}") if rest else ""
-    if two in REMOVEBIO:
-        return two, ""
+    if rest:
+        first, _, after = rest.partition(" ")
+        two = normalize(f"{head} {first}")
+        if two in REMOVEBIO:
+            return two, ""
+        if two in SETBIO:
+            return two, after.strip()
     return word, rest

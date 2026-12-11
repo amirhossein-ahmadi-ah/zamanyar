@@ -128,6 +128,8 @@ class PaymentService:
             return
         group = await app.groups.get(data["c"])
         await app.groups.set_paid(data["c"], payer or None)
+        await app.groups.set_enabled(data["c"], True)             # they paid to switch the clock on
+        await app.ticker.refresh_group(ctx, data["c"])
         await send(ctx.bot, data["c"], "pay_success_group", user=mention(payer, ""), amount=toman)
         if payer:
             await send(ctx.bot, payer, "pay_success_user", group=(group.title if group else "") or "—", amount=toman)

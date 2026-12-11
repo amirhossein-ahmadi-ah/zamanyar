@@ -49,7 +49,6 @@ class RegistrationService:
         logger.info("group %s (%s) registered on @%s", chat_id, title, ctx.username)
         key = "bot_added_free" if app.store.free_mode or group.paid else "bot_added_paid"
         await send(ctx.bot, chat_id, key, price=f"{app.store.price_toman:,}")
-        await app.ticker.refresh_group(ctx, group.chat_id)
 
     async def _turn_away(self, ctx: BotCtx, chat_id: int, title: str, needed: int = 1) -> None:
         app = self._app
