@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zamanyar"
+version = "1.0.0"
+description = "ربات ساعت و تاریخ گروه برای بله — توضیحات گروه را هر دقیقه با زمان و تاریخ شمسی به‌روز می‌کند (روی پیک)."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE", "NOTICE.md"]
+dependencies = [
+    "peyk>=1.0.0",
+    "aiosqlite>=0.20",
+    "jdatetime>=5.0",
+    "python-dotenv>=1.0",
+    "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "aiohttp>=3.9"]
+
+[project.scripts]
+zamanyar = "zamanyar.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["zamanyar*"]
+
+[tool.setuptools.package-data]
+zamanyar = ["data/*.json", "core/migrations/*.sql"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

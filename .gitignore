@@ -1,0 +1,18 @@
+.env
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+dist/
+build/
+*.egg-info/
+data/*.db
+
+# runtime / secrets (deploy overwrites tracked files; keep these untracked)
+data/
+.env.*
+!.env.example
+*.log

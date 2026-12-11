@@ -1,0 +1,16 @@
+services:
+  zamanyar:
+    build:
+      context: .
+      args:
+        REGISTRY: ${REGISTRY:-docker.arvancloud.ir}
+    container_name: zamanyar
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_PATH: /app/data/zamanyar.db
+    volumes:
+      - ./data:/app/data
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
